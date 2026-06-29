@@ -1,12 +1,12 @@
 SUMMARY = "AGL ICS Flutter Homescreen"
 DESCRIPTION = "Demo Flutter homescreen for Automotive Grade Linux by ICS."
-HOMEPAGE = "https://gerrit.automotivelinux.org/gerrit/apps/flutter-ics-homescreen"
+HOMEPAGE = "https://github.com/jaydon2020/flutter-ics-homescreen"
 SECTION = "graphics"
 
 LICENSE = "Apache-2.0"
 LIC_FILES_CHKSUM = "file://LICENSE;md5=3b83ef96387f14655fc854ddc3c6bd57"
 
-SRC_URI = "git://gerrit.automotivelinux.org/gerrit/apps/flutter-ics-homescreen;protocol=https;branch=${AGL_BRANCH} \
+SRC_URI = "git://github.com/jaydon2020/flutter-ics-homescreen.git;protocol=https;branch=AGL-Pairing-UI \
            file://ics-homescreen.toml \
            file://flutter-ics-homescreen.service \
            file://flutter-ics-homescreen.env \
@@ -16,17 +16,31 @@ SRC_URI = "git://gerrit.automotivelinux.org/gerrit/apps/flutter-ics-homescreen;p
            file://flutter-ics-homescreen.toml.kvm-tradeshow \
            file://kvm.conf \
 "
-SRCREV = "27c6af705b57b627b90d85007228e918903c7560"
+SRCREV = "cff294939bfd4f09b3347291773fc2d5e0d040be"
 
 PUBSPEC_APPNAME = "flutter_ics_homescreen"
 
 inherit flutter-app systemd update-alternatives
 
+DEPENDS += "cmake-native ninja-native pkgconfig-native systemd"
+
+FLUTTER_TARGET_PLATFORM = "${@{'aarch64': 'linux-arm64', 'x86_64': 'linux-x64'}.get(d.getVar('TARGET_ARCH'), 'linux-' + d.getVar('TARGET_ARCH'))}"
+FLUTTER_BUILD_ARGS = "bundle --target-platform=${FLUTTER_TARGET_PLATFORM}"
+
 APP_CONFIG = "ics-homescreen.toml"
 
 PUBSPEC_IGNORE_LOCKFILE = "1"
 
+export SKIP_NATIVE_BUILD = "1"
+
+BLUEZ_NATIVE_LIB = "libbluez_nc.so"
+
 SYSTEMD_SERVICE:${PN} = "flutter-ics-homescreen.service"
+
+do_disable_bluez_native_hook() {
+    rm -rf ${S}/packages/bluez_native/hook
+}
+addtask disable_bluez_native_hook after do_patch before do_archive_pub_cache
 
 # Disable the background animation on all platforms except the Renesas M3/H3 for now
 DISABLE_BG_ANIMATION = "-DDISABLE_BKG_ANIMATION=true"
@@ -36,6 +50,32 @@ APP_AOT_EXTRA:append = " ${DISABLE_BG_ANIMATION}"
 # Check for agl-offline-voice-agent feature
 ENABLE_VOICE_ASSISTANT = "${@bb.utils.contains('EXTRA_IMAGE_FEATURES', 'agl-offline-voice-agent', '-DENABLE_VOICE_ASSISTANT=true', '-DENABLE_VOICE_ASSISTANT=false', d)}"
 APP_AOT_EXTRA:append = " ${ENABLE_VOICE_ASSISTANT}"
+
+do_compile_bluez_native() {
+    export PKG_CONFIG_PATH="${STAGING_DIR_TARGET}${libdir}/pkgconfig:${STAGING_DIR_TARGET}${datadir}/pkgconfig"
+    export PKG_CONFIG_SYSROOT_DIR="${STAGING_DIR_TARGET}"
+    export PKG_CONFIG_LIBDIR="${STAGING_DIR_TARGET}${libdir}/pkgconfig:${STAGING_DIR_TARGET}${datadir}/pkgconfig"
+
+    rm -rf ${B}/bluez_native
+
+    CC="${CC}" CXX="${CXX}" cmake \
+        -S ${S}/packages/bluez_native/native \
+        -B ${B}/bluez_native \
+        -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DBUILD_TESTING=OFF \
+        -DBLUEZ_HOOK_BUILD=ON \
+        -DCMAKE_SYSTEM_NAME=Linux \
+        -DCMAKE_SYSTEM_PROCESSOR=${TARGET_ARCH} \
+        -DCMAKE_FIND_ROOT_PATH=${STAGING_DIR_TARGET} \
+        -DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER \
+        -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=ONLY \
+        -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY \
+        -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY
+
+    cmake --build ${B}/bluez_native --parallel
+}
+addtask compile_bluez_native after do_compile before do_install
 
 do_install:append() {
     install -D -m 0644 ${UNPACKDIR}/${BPN}.service ${D}${systemd_system_unitdir}/${BPN}.service
@@ -55,11 +95,21 @@ do_install:append() {
     install -m 0644 ${UNPACKDIR}/kuksa.toml ${D}${sysconfdir}/xdg/AGL/flutter-ics-homescreen/
     install -m 0644 ${UNPACKDIR}/flutter-ics-homescreen.token ${D}${sysconfdir}/xdg/AGL/flutter-ics-homescreen/
     install -m 0644 ${UNPACKDIR}/radio-presets.toml ${D}${sysconfdir}/xdg/AGL/flutter-ics-homescreen/
+
+    for FLUTTER_RUNTIME_MODE in ${FLUTTER_APP_RUNTIME_MODES}; do
+        if [ -d ${D}${FLUTTER_INSTALL_DIR}/${FLUTTER_SDK_VERSION}/${FLUTTER_RUNTIME_MODE}/lib ]; then
+            install -m 0755 ${B}/bluez_native/${BLUEZ_NATIVE_LIB} \
+                ${D}${FLUTTER_INSTALL_DIR}/${FLUTTER_SDK_VERSION}/${FLUTTER_RUNTIME_MODE}/lib/
+        fi
+    done
 }
 
 ALTERNATIVE_LINK_NAME[flutter-ics-homescreen.toml] = "${sysconfdir}/xdg/AGL/flutter-ics-homescreen.toml"
 
 FILES:${PN} += "${datadir} ${sysconfdir}/xdg/AGL ${sysconfdir}/default"
+
+INSANE_SKIP:${PN} += "libdir"
+INSANE_SKIP:${PN}-dbg += "libdir"
 
 RDEPENDS:${PN} += " \
     flutter-auto \
