@@ -6,7 +6,7 @@ SECTION = "graphics"
 LICENSE = "Apache-2.0"
 LIC_FILES_CHKSUM = "file://LICENSE;md5=3b83ef96387f14655fc854ddc3c6bd57"
 
-SRC_URI = "git://gerrit.automotivelinux.org/gerrit/apps/flutter-ics-homescreen;protocol=https;branch=${AGL_BRANCH} \
+SRC_URI = "git://github.com/jaydon2020/flutter-ics-homescreen;protocol=https;branch=AGL-Pairing-UI \
            file://ics-homescreen.toml \
            file://flutter-ics-homescreen.service \
            file://flutter-ics-homescreen.env \
@@ -15,12 +15,26 @@ SRC_URI = "git://gerrit.automotivelinux.org/gerrit/apps/flutter-ics-homescreen;p
            file://radio-presets.toml \
            file://flutter-ics-homescreen.toml.kvm-tradeshow \
            file://kvm.conf \
+           file://0001-skip-native-build-hook.patch \
 "
-SRCREV = "27c6af705b57b627b90d85007228e918903c7560"
+SRCREV = "4ba915717b86fcdf22b9e7e34d3d1b5f7712dc4b"
 
 PUBSPEC_APPNAME = "flutter_ics_homescreen"
 
-inherit flutter-app systemd update-alternatives
+inherit flutter-app systemd update-alternatives pkgconfig
+
+DEPENDS += " \
+    glib-2.0 \
+    dbus \
+    bluez5 \
+    pkgconfig-native \
+    cmake-native \
+    ninja-native \
+"
+
+export SKIP_NATIVE_BUILD = "1"
+
+FLUTTER_BUILD_ARGS = "bundle --target-platform=${@'linux-arm64' if d.getVar('TARGET_ARCH') == 'aarch64' else 'linux-x64'}"
 
 APP_CONFIG = "ics-homescreen.toml"
 
@@ -37,7 +51,79 @@ APP_AOT_EXTRA:append = " ${DISABLE_BG_ANIMATION}"
 ENABLE_VOICE_ASSISTANT = "${@bb.utils.contains('EXTRA_IMAGE_FEATURES', 'agl-offline-voice-agent', '-DENABLE_VOICE_ASSISTANT=true', '-DENABLE_VOICE_ASSISTANT=false', d)}"
 APP_AOT_EXTRA:append = " ${ENABLE_VOICE_ASSISTANT}"
 
+python do_compile:prepend() {
+    import os
+    
+    def find_in_path(cmd, path_str):
+        for p in path_str.split(':'):
+            candidate = os.path.join(p, cmd)
+            if os.path.exists(candidate) and os.access(candidate, os.X_OK):
+                return candidate
+        return None
+
+    workdir = d.getVar('WORKDIR')
+    bin_dir = os.path.join(workdir, 'bin')
+    os.makedirs(bin_dir, exist_ok=True)
+    
+    original_path = d.getVar('PATH')
+    
+    # Define wrappers to write for host tools expected by Flutter's compiler discovery
+    wrappers = {
+        'clang++': 'g++',
+        'clang': 'gcc',
+        'ar': 'ar',
+        'ld': 'ld',
+        'as': 'as',
+        'objcopy': 'objcopy',
+        'strip': 'strip',
+    }
+    
+    for name, target in wrappers.items():
+        abs_path = find_in_path(target, original_path)
+        if abs_path:
+            wrapper_path = os.path.join(bin_dir, name)
+            with open(wrapper_path, 'w') as f:
+                f.write(f'#!/bin/sh\nexec {abs_path} "$@"\n')
+            os.chmod(wrapper_path, 0o755)
+        else:
+            bb.warn(f"Could not find host tool {target} in PATH")
+            
+    # Special wrapper for ld.lld (use host ld.lld if available, otherwise fallback to host ld)
+    lld_abs = find_in_path('ld.lld', original_path)
+    if not lld_abs:
+        lld_abs = find_in_path('ld', original_path)
+        
+    if lld_abs:
+        wrapper_path = os.path.join(bin_dir, 'ld.lld')
+        with open(wrapper_path, 'w') as f:
+            f.write(f'#!/bin/sh\nexec {lld_abs} "$@"\n')
+        os.chmod(wrapper_path, 0o755)
+            
+    # Prepend to PATH
+    d.setVar('PATH', f'{bin_dir}:{d.getVar("PATH")}')
+}
+
+do_compile_native() {
+    export CXX="${CXX} ${CXXFLAGS} ${LDFLAGS}"
+    export CC="${CC} ${CFLAGS} ${LDFLAGS}"
+    export PKG_CONFIG_PATH="${PKG_CONFIG_DIR}:${PKG_CONFIG_PATH}"
+
+    cd ${S}/packages/bluez_native
+
+    cmake -B build native/ -GNinja \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_SYSROOT=${STAGING_DIR_TARGET}
+    cmake --build build --target bluez_nc --parallel ${@oe.utils.parallel_make_argument(d, '-j %d')}
+}
+
+addtask do_compile_native before do_compile after do_configure
+
 do_install:append() {
+    install -d ${D}${libdir}/flutter-ics-homescreen
+    install -m 0755 ${S}/packages/bluez_native/lib/libbluez_nc.so ${D}${libdir}/flutter-ics-homescreen/
+
+    install -D -m 0644 ${UNPACKDIR}/flutter-ics-homescreen.env ${D}${sysconfdir}/default/flutter-ics-homescreen
+
     install -D -m 0644 ${UNPACKDIR}/${BPN}.service ${D}${systemd_system_unitdir}/${BPN}.service
 
     install -D -m 0644 ${UNPACKDIR}/kvm.conf ${D}${systemd_system_unitdir}/${BPN}.service.d/kvm.conf
@@ -59,12 +145,14 @@ do_install:append() {
 
 ALTERNATIVE_LINK_NAME[flutter-ics-homescreen.toml] = "${sysconfdir}/xdg/AGL/flutter-ics-homescreen.toml"
 
-FILES:${PN} += "${datadir} ${sysconfdir}/xdg/AGL ${sysconfdir}/default"
+FILES_SOLIBSDEV = ""
+FILES:${PN} += "${datadir} ${sysconfdir}/xdg/AGL ${sysconfdir}/default ${libdir}/flutter-ics-homescreen/libbluez_nc.so"
 
 RDEPENDS:${PN} += " \
     flutter-auto \
     agl-flutter-env \
     applaunchd \
+    bluez5 \
 "
 
 # KVM tradeshow demo specific configuration:

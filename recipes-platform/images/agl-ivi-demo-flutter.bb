@@ -15,4 +15,6 @@ AGL_APPS_INSTALL += " \
     agl-shell-activator \
     ondemandnavi \
     ${MUSICDATA} \
+    bluez-scanner-demo \
+    bluez-audio-media-demo \
 "

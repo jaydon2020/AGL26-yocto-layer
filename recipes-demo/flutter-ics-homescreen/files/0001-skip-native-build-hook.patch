@@ -1,0 +1,21 @@
+Subject: [PATCH] Skip native assets build hook during Yocto builds
+Upstream-Status: Inappropriate [Yocto-specific build workaround]
+Signed-off-by: Jian De <jiande2020@protonmail.com>
+
+diff --git a/packages/bluez_native/hook/build.dart b/packages/bluez_native/hook/build.dart
+index a6dcd3c..b3dfc2d 100644
+--- a/packages/bluez_native/hook/build.dart
++++ b/packages/bluez_native/hook/build.dart
+@@ -19,10 +19,8 @@ void main(List<String> args) async {
+   await build(args, (input, output) async {
+     if (!input.config.buildCodeAssets) return;
+ 
+-    if (Platform.environment.containsKey('SKIP_NATIVE_BUILD')) {
+-      stderr.writeln('SKIP_NATIVE_BUILD set — skipping native build.');
+-      return;
+-    }
++    stderr.writeln('Skipping native asset compilation in hook.');
++    return;
+ 
+     final pkgRoot = input.packageRoot.toFilePath();
+     final nativeRoot = '${pkgRoot}native';
