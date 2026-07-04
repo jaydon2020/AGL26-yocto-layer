@@ -16,7 +16,7 @@ SRC_URI = "git://github.com/jaydon2020/flutter-ics-homescreen.git;protocol=https
            file://flutter-ics-homescreen.toml.kvm-tradeshow \
            file://kvm.conf \
 "
-SRCREV = "cff294939bfd4f09b3347291773fc2d5e0d040be"
+SRCREV = "864313865c5587fb73f1f90511974b70de458da3"
 
 PUBSPEC_APPNAME = "flutter_ics_homescreen"
 
@@ -34,6 +34,7 @@ PUBSPEC_IGNORE_LOCKFILE = "1"
 export SKIP_NATIVE_BUILD = "1"
 
 BLUEZ_NATIVE_LIB = "libbluez_nc.so"
+BLUEZ_NATIVE_LIBDIR = "${S}/packages/bluez_native/lib"
 
 SYSTEMD_SERVICE:${PN} = "flutter-ics-homescreen.service"
 
@@ -56,7 +57,7 @@ do_compile_bluez_native() {
     export PKG_CONFIG_SYSROOT_DIR="${STAGING_DIR_TARGET}"
     export PKG_CONFIG_LIBDIR="${STAGING_DIR_TARGET}${libdir}/pkgconfig:${STAGING_DIR_TARGET}${datadir}/pkgconfig"
 
-    rm -rf ${B}/bluez_native
+    rm -rf ${B}/bluez_native ${BLUEZ_NATIVE_LIBDIR}
 
     CC="${CC}" CXX="${CXX}" cmake \
         -S ${S}/packages/bluez_native/native \
@@ -64,7 +65,7 @@ do_compile_bluez_native() {
         -G Ninja \
         -DCMAKE_BUILD_TYPE=Release \
         -DBUILD_TESTING=OFF \
-        -DBLUEZ_HOOK_BUILD=ON \
+        -DBLUEZ_HOOK_BUILD=OFF \
         -DCMAKE_SYSTEM_NAME=Linux \
         -DCMAKE_SYSTEM_PROCESSOR=${TARGET_ARCH} \
         -DCMAKE_FIND_ROOT_PATH=${STAGING_DIR_TARGET} \
@@ -98,7 +99,7 @@ do_install:append() {
 
     for FLUTTER_RUNTIME_MODE in ${FLUTTER_APP_RUNTIME_MODES}; do
         if [ -d ${D}${FLUTTER_INSTALL_DIR}/${FLUTTER_SDK_VERSION}/${FLUTTER_RUNTIME_MODE}/lib ]; then
-            install -m 0755 ${B}/bluez_native/${BLUEZ_NATIVE_LIB} \
+            install -m 0755 ${BLUEZ_NATIVE_LIBDIR}/${BLUEZ_NATIVE_LIB} \
                 ${D}${FLUTTER_INSTALL_DIR}/${FLUTTER_SDK_VERSION}/${FLUTTER_RUNTIME_MODE}/lib/
         fi
     done
