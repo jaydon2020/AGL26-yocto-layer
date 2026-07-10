@@ -16,13 +16,25 @@ SRC_URI = "git://github.com/jaydon2020/flutter-ics-homescreen.git;protocol=https
            file://flutter-ics-homescreen.toml.kvm-tradeshow \
            file://kvm.conf \
 "
-SRCREV = "864313865c5587fb73f1f90511974b70de458da3"
+SRCREV = "0f4dbdddca364213de7e728f9b2b0216aec37a35"
 
 PUBSPEC_APPNAME = "flutter_ics_homescreen"
 
 inherit flutter-app systemd update-alternatives
 
-DEPENDS += "cmake-native ninja-native pkgconfig-native systemd"
+DEPENDS += "cmake-native ninja-native pkgconfig-native systemd clang-cross-${TARGET_ARCH} compiler-rt libcxx lld-native"
+DEPENDS:append = "${@' compiler-rt-sanitizers' if d.getVar('BLUEZ_NATIVE_ASAN') == '1' else ''}"
+
+TC_CXX_RUNTIME = "llvm"
+PREFERRED_PROVIDER_llvm = "clang"
+PREFERRED_PROVIDER_llvm-native = "clang-native"
+PREFERRED_PROVIDER_libgcc = "compiler-rt"
+LIBCPLUSPLUS = "-stdlib=libc++"
+BLUEZ_NATIVE_CC = "${STAGING_BINDIR_TOOLCHAIN}/${HOST_PREFIX}clang"
+BLUEZ_NATIVE_CXX = "${STAGING_BINDIR_TOOLCHAIN}/${HOST_PREFIX}clang++"
+BLUEZ_NATIVE_TARGET_FLAGS = "${HOST_CC_ARCH}${TOOLCHAIN_OPTIONS}"
+BLUEZ_NATIVE_CFLAGS = "${@d.getVar('CFLAGS').replace('-fcanon-prefix-map', '')}"
+BLUEZ_NATIVE_CXXFLAGS = "${@d.getVar('CXXFLAGS').replace('-fcanon-prefix-map', '')}"
 
 FLUTTER_TARGET_PLATFORM = "${@{'aarch64': 'linux-arm64', 'x86_64': 'linux-x64'}.get(d.getVar('TARGET_ARCH'), 'linux-' + d.getVar('TARGET_ARCH'))}"
 FLUTTER_BUILD_ARGS = "bundle --target-platform=${FLUTTER_TARGET_PLATFORM}"
@@ -35,6 +47,12 @@ export SKIP_NATIVE_BUILD = "1"
 
 BLUEZ_NATIVE_LIB = "libbluez_nc.so"
 BLUEZ_NATIVE_LIBDIR = "${S}/packages/bluez_native/lib"
+BLUEZ_NATIVE_ASAN ?= "0"
+BLUEZ_NATIVE_ASAN_FLAGS = "${@'-fsanitize=address -fno-omit-frame-pointer -g' if d.getVar('BLUEZ_NATIVE_ASAN') == '1' else ''}"
+BLUEZ_NATIVE_ASAN_LDFLAGS = "${@'-fsanitize=address' if d.getVar('BLUEZ_NATIVE_ASAN') == '1' else ''}"
+BLUEZ_NATIVE_ASAN_ARCH = "${@{'aarch64': 'aarch64', 'x86_64': 'x86_64'}.get(d.getVar('TARGET_ARCH'), d.getVar('TARGET_ARCH'))}"
+BLUEZ_NATIVE_CLANG_VERSION ?= "22.1.3"
+BLUEZ_NATIVE_ASAN_PRELOAD ?= "/usr/lib/clang/${BLUEZ_NATIVE_CLANG_VERSION}/lib/linux/libclang_rt.asan-${BLUEZ_NATIVE_ASAN_ARCH}.so"
 
 SYSTEMD_SERVICE:${PN} = "flutter-ics-homescreen.service"
 
@@ -59,11 +77,16 @@ do_compile_bluez_native() {
 
     rm -rf ${B}/bluez_native ${BLUEZ_NATIVE_LIBDIR}
 
-    CC="${CC}" CXX="${CXX}" cmake \
+    cmake \
         -S ${S}/packages/bluez_native/native \
         -B ${B}/bluez_native \
         -G Ninja \
         -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_C_COMPILER="${BLUEZ_NATIVE_CC}" \
+        -DCMAKE_CXX_COMPILER="${BLUEZ_NATIVE_CXX}" \
+        -DCMAKE_C_FLAGS="${BLUEZ_NATIVE_TARGET_FLAGS} ${BLUEZ_NATIVE_CFLAGS} ${BLUEZ_NATIVE_ASAN_FLAGS}" \
+        -DCMAKE_CXX_FLAGS="${BLUEZ_NATIVE_TARGET_FLAGS} ${BLUEZ_NATIVE_CXXFLAGS} ${LIBCPLUSPLUS} ${BLUEZ_NATIVE_ASAN_FLAGS}" \
+        -DCMAKE_SHARED_LINKER_FLAGS="${LDFLAGS} ${LIBCPLUSPLUS} ${BLUEZ_NATIVE_ASAN_LDFLAGS}" \
         -DBUILD_TESTING=OFF \
         -DBLUEZ_HOOK_BUILD=OFF \
         -DCMAKE_SYSTEM_NAME=Linux \
@@ -77,6 +100,7 @@ do_compile_bluez_native() {
     cmake --build ${B}/bluez_native --parallel
 }
 addtask compile_bluez_native after do_compile before do_install
+do_compile_bluez_native[depends] += "virtual/libc:do_populate_sysroot systemd:do_populate_sysroot"
 
 do_install:append() {
     install -D -m 0644 ${UNPACKDIR}/${BPN}.service ${D}${systemd_system_unitdir}/${BPN}.service
@@ -97,6 +121,15 @@ do_install:append() {
     install -m 0644 ${UNPACKDIR}/flutter-ics-homescreen.token ${D}${sysconfdir}/xdg/AGL/flutter-ics-homescreen/
     install -m 0644 ${UNPACKDIR}/radio-presets.toml ${D}${sysconfdir}/xdg/AGL/flutter-ics-homescreen/
 
+    if [ "${BLUEZ_NATIVE_ASAN}" = "1" ]; then
+        install -d ${D}${systemd_system_unitdir}/${BPN}.service.d
+        printf '%s\n' \
+            '[Service]' \
+            'Environment="LD_PRELOAD=${BLUEZ_NATIVE_ASAN_PRELOAD}:/usr/lib/librive_text.so"' \
+            'Environment="ASAN_OPTIONS=abort_on_error=1:detect_leaks=0:symbolize=1"' \
+            > ${D}${systemd_system_unitdir}/${BPN}.service.d/asan.conf
+    fi
+
     for FLUTTER_RUNTIME_MODE in ${FLUTTER_APP_RUNTIME_MODES}; do
         if [ -d ${D}${FLUTTER_INSTALL_DIR}/${FLUTTER_SDK_VERSION}/${FLUTTER_RUNTIME_MODE}/lib ]; then
             install -m 0755 ${BLUEZ_NATIVE_LIBDIR}/${BLUEZ_NATIVE_LIB} \
@@ -107,7 +140,7 @@ do_install:append() {
 
 ALTERNATIVE_LINK_NAME[flutter-ics-homescreen.toml] = "${sysconfdir}/xdg/AGL/flutter-ics-homescreen.toml"
 
-FILES:${PN} += "${datadir} ${sysconfdir}/xdg/AGL ${sysconfdir}/default"
+FILES:${PN} += "${datadir} ${sysconfdir}/xdg/AGL ${sysconfdir}/default ${systemd_system_unitdir}/${BPN}.service.d/asan.conf"
 
 INSANE_SKIP:${PN} += "libdir"
 INSANE_SKIP:${PN}-dbg += "libdir"
@@ -117,6 +150,7 @@ RDEPENDS:${PN} += " \
     agl-flutter-env \
     applaunchd \
 "
+RDEPENDS:${PN}:append = "${@' compiler-rt-sanitizers' if d.getVar('BLUEZ_NATIVE_ASAN') == '1' else ''}"
 
 # KVM tradeshow demo specific configuration:
 # - override radio and mediaplayer backend locations
