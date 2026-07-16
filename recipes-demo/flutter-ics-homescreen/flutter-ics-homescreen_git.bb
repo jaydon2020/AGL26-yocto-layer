@@ -16,7 +16,7 @@ SRC_URI = "git://github.com/jaydon2020/flutter-ics-homescreen.git;protocol=https
            file://flutter-ics-homescreen.toml.kvm-tradeshow \
            file://kvm.conf \
 "
-SRCREV = "0f4dbdddca364213de7e728f9b2b0216aec37a35"
+SRCREV = "ec659cf6df2e37f00b642ed0771bc81602bab6e2"
 
 PUBSPEC_APPNAME = "flutter_ics_homescreen"
 
