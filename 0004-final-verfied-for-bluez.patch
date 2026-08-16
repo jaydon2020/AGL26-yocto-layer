@@ -1,0 +1,23 @@
+From e7d3a062dba765c7361ca58b18785e1777b6bc6e Mon Sep 17 00:00:00 2001
+From: Jian De <jiande2020@protonmail.com>
+Date: Thu, 16 Jul 2026 23:32:48 +0800
+Subject: [PATCH 4/4] final verfied for bluez
+
+Change-Id: Ic1122cf1d1263003144a379f958471e0b9cc19fa
+---
+ .../flutter-ics-homescreen/flutter-ics-homescreen_git.bb        | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/recipes-demo/flutter-ics-homescreen/flutter-ics-homescreen_git.bb b/recipes-demo/flutter-ics-homescreen/flutter-ics-homescreen_git.bb
+index 9ecc012..7fd82c7 100644
+--- a/recipes-demo/flutter-ics-homescreen/flutter-ics-homescreen_git.bb
++++ b/recipes-demo/flutter-ics-homescreen/flutter-ics-homescreen_git.bb
+@@ -16,7 +16,7 @@ SRC_URI = "git://github.com/jaydon2020/flutter-ics-homescreen.git;protocol=https
+            file://flutter-ics-homescreen.toml.kvm-tradeshow \
+            file://kvm.conf \
+ "
+-SRCREV = "0f4dbdddca364213de7e728f9b2b0216aec37a35"
++SRCREV = "ec659cf6df2e37f00b642ed0771bc81602bab6e2"
+ 
+ PUBSPEC_APPNAME = "flutter_ics_homescreen"
+ 
